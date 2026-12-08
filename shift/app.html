@@ -50,6 +50,432 @@ const THEMES={
 const WEEKDAYS='日月火水木金土';
 const DESTINATIONS={
  crossover:{x:['CrossOver_2021',true],ig:['crossoverfukuoka',true]},
+ mimi:{x:['china_tenjin',false],ig:['mimi_tenjin',true]},
+ twinkle:{x:['TwinkleStar_FK',false],ig:['twinklestar_fk',true]}
+};
+function showDestinations(){
+ const box=el('destinations'), accounts=DESTINATIONS[el('shop').value];
+ box.replaceChildren('投稿先  ');
+ for(const [key,label,base] of [['x','X','https://x.com/'],['ig','Instagram','https://www.instagram.com/']]){
+  const account=accounts[key];
+  if(account?.[1]){
+   const link=document.createElement('a');link.href=base+account[0];link.textContent=label+' @'+account[0];link.target='_blank';link.rel='noopener noreferrer';box.append(link);
+  }else box.append(label+(account?' @'+account[0]+'（管理権限未確認）':'（未登録）'));
+  if(key==='x')box.append(' ｜ ');
+ }
+}
+const NOTICE='※出勤予定は変更になる場合がございます。';
+const INTERNAL=/業務連絡|内部連絡|片付け|ミーティング|引継ぎ|引き継ぎ|スタッフのみ|交通費|給与|休憩|集合|シフト提出|締め作業/;
+const EVENT=/生誕|誕生日|衣装|周年|イベント|ライブ|クリスマス|ハロウィン|制服|メイド服|チャイナ服|チャイナドレス|クラシックチャイナ|コスプレ|christmas|halloween/i;
+const EVENT_LABEL=/^(?:イベント(?:名)?|衣装(?:イベント)?|企画|告知)\s*[:：]\s*/;
+const EVENT_EXCLUDED=/来店|未定|仮(?:決定|予定)?$|確認中|欠勤|お休み|調整|連絡|要確認/;
+function eventWords(value){return value.normalize('NFKC').toLowerCase().split(/\r?\n/).map(s=>s.trim()).filter(Boolean)}
+const HOURS=/(?:翌\s*)?(?:[01]?\d|2\d|3[0-5])[:：][0-5]\d/g;
+function daysFor(start){
+ const date=new Date(start+'T00:00:00Z');
+ if(!/^\d{4}-\d{2}-\d{2}$/.test(start)||!Number.isFinite(+date)||date.toISOString().slice(0,10)!==start)throw Error('開始日を指定してください。');
+ return Array.from({length:7},(_,i)=>{
+  const d=new Date(+date+i*86400000);
+  return {key:d.toISOString().slice(0,10),month:d.getUTCMonth()+1,day:d.getUTCDate(),weekday:WEEKDAYS[d.getUTCDay()],cast:[],events:[],pending:[],closed:false,late:false};
+ });
+}
+function stripHours(s){return s.replace(HOURS,' ').replace(/[〜～~–—－]+/g,' ').replace(/(?:^|\s)-(?=\s|$)|(?:^|\s)から(?=\s|$)|(?:^|\s)まで(?=\s|$)/g,' ').replace(/\s+/g,' ').trim()}
+const CLOCK='(?:翌\\s*)?(?:[01]?\\d|2\\d|3[0-5]):[0-5]\\d';
+const CLOCK_PATTERN=new RegExp(CLOCK);
+const RANGE=new RegExp('('+CLOCK+')?\\s*[-〜~–—−]\\s*('+CLOCK+')?','g');
+const SINGLE=new RegExp('('+CLOCK+')\\s*(から|まで)','g');
+const DEFAULT_RULES='23:30=23:00\n05:30=翌5:00';
+function timeKey(time){
+ const [hour,minute]=time.replace(/翌|\s/g,'').split(':');
+ return hour.padStart(2,'0')+':'+minute;
+}
+function parseRules(text){
+ const rules=new Map(), exact=new RegExp('^'+CLOCK+'$');
+ for(const line of text.normalize('NFKC').split(/\r?\n/).map(x=>x.trim()).filter(Boolean)){
+  const times=line.split('=').map(x=>x.replace(/\s/g,''));
+  if(times.length!==2||times.some(x=>!exact.test(x)))throw Error('退勤時刻変換は「05:30=翌5:00」の形式で入力してください。');
+  const key=timeKey(times[0]);
+  if(rules.has(key))throw Error('退勤時刻変換が重複しています。');
+  rules.set(key,times[1]);
+ }
+ return rules;
+}
+function readCast(raw){
+ const input=raw.normalize('NFKC').replace(/^\s*🎂\s*(?=(?:翌\s*)?\d{1,2}:)/u,'').replace(/🆕/gu,' NEW').replace(/(?:出勤時間未定|開始未定)\s*(?=[-〜~–—−]|$)/g,'').trim();
+ if(INTERNAL.test(input)||/来店|未定|仮|確認中|欠勤|お休み|調整|連絡|要確認|^※/.test(input))return null;
+ const matches=[...input.matchAll(RANGE)].filter(m=>m[1]||m[2]);
+ const singles=[...input.matchAll(SINGLE)];
+ if(matches.length+singles.length>1)return null;
+ let start='',end='',name=input;
+ if(matches.length){
+  const [span,from,to]=matches[0];
+  start=from||'';end=to||'';name=input.replace(span,' ');
+ }else if(singles.length){
+  const [span,time,position]=singles[0];
+  if(position==='から')start=time;else end=time;
+  name=input.replace(span,' ');
+ }
+ name=name.replace(/^[+*＊\s]+|[+*＊\s]+$/g,'').replace(/\s+/g,' ');
+ if(!/^[\p{L}\p{N}☆★♡♥ー]+(?:\s*(?:\((?:新人|NEW|ゲスト(?:出勤)?)\)|新人|NEW|ゲスト(?:出勤)?))?$/iu.test(name)||name.length>24||/^(?:出勤|営業時間|なし|予定|新人|NEW|ゲスト(?:出勤)?|\d+)$/iu.test(name))return null;
+ return {name,start:start.replace(/\s/g,''),end:end.replace(/\s/g,'')};
+}
+function publicCast(raw,rules){
+ const {name,start,end}=readCast(raw);
+ const finish=end?rules.get(timeKey(end))||end:'';
+ return name+'（'+(start||'出勤時間未定')+(finish?'〜'+finish:'')+'）';
+}
+function parseShift(start,raw,keywords=[]){
+ const days=daysFor(start), skipped=[];
+ let current=null;
+ raw.normalize('NFKC').split(/\r?\n/).forEach((original,i)=>{
+  let line=original.trim().replace(/^[■●▶◆]+\s*/,''); if(!line)return;
+  const header=line.match(/^(?:(\d{4})[\/年-])?(\d{1,2})[\/月.-](\d{1,2})(?:日)?\s*(?:\(?([日月火水木金土])(?:曜日)?\)?(?=\s|[:：]|$))?\s*[:：]?\s*(.*)$/);
+  if(header){
+   current=days.find(d=>d.month===+header[2]&&d.day===+header[3]&&(!header[1]||d.key.startsWith(header[1]))&&(!header[4]||header[4]===d.weekday));
+   if(!current){skipped.push(i+1);return}
+   line=header[5]; if(!line)return;
+  }
+  if(!current||INTERNAL.test(line)){skipped.push(i+1);return}
+  if(/^(?:店休日|店休|定休日|休業)[。！!\s]*$/.test(line)){current.closed=true;return}
+  if(/^(?:深夜営業|朝まで営業)\s*(?:確定|あり)[。！!\s]*$/.test(line)||/^深夜営業確定[:：]\s*(?:翌)?[0-5][:：][0-5]\d(?:まで)?$/.test(line)){current.late=true;return}
+  if(/深夜|朝まで|変更|^※/.test(line)){skipped.push(i+1);return}
+  const explicit=EVENT_LABEL.test(line);
+  const hasShiftTime=CLOCK_PATTERN.test(line);
+  const potentialCast=hasShiftTime&&readCast(line);
+  const eventMatch=EVENT.test(line)||keywords.some(word=>line.toLowerCase().includes(word));
+  if((explicit||eventMatch&&!potentialCast)&&!EVENT_EXCLUDED.test(line)){
+   const event=stripHours(line.replace(EVENT_LABEL,''));
+   if(event&&event.length<=45)current.events.push(event);else skipped.push(i+1);return;
+  }
+  const markedCast=/^(?:出勤(?:予定)?|キャスト)\s*[:：]\s*/.test(line);
+  if(!markedCast&&!hasShiftTime&&!EVENT_EXCLUDED.test(line)&&
+     ((header&&!/[、,／/・]/.test(line))||/^(?:【.+】|\[.+\]|[★☆🎉🎃🎄])/.test(line))){
+   current.pending.push({line:i+1,value:line});return;
+  }
+  const clean=line.replace(/^(?:出勤(?:予定)?|キャスト)\s*[:：]\s*/,'');
+  const parts=clean.split(/[、,／/・]+/).map(p=>p.trim()).filter(Boolean);
+  for(const p of parts){
+   const cast=readCast(p);
+   if(!cast){skipped.push(i+1);continue}
+   const {name,start,end}=cast;
+   const entry=name+(start||end?' '+start+'〜'+end:'');
+   if(!current.cast.includes(entry))current.cast.push(entry);
+  }
+ });
+ return {days,skipped:[...new Set(skipped)]};
+}
+function publicDays(days){return days.filter(d=>d.closed||d.late||d.cast.length||d.events.length)}
+function dayLabel(d){return d.month+'/'+d.day+'（'+d.weekday+'）'}
+function dayText(d){return d.closed?'店休日':d.cast.join('・')}
+function captions(theme,days,start){
+ const rows=publicDays(days);
+ const range=start.replaceAll('-','/')+'〜'+days[6].key.replaceAll('-','/');
+ const header=theme.name+'｜週間出勤予定 '+range;
+ const eventLines=rows.flatMap(d=>d.closed?[]:d.events.map(e=>dayLabel(d)+' '+e));
+ const lines=rows.map(d=>dayLabel(d)+(dayText(d)?' '+dayText(d):'')+(!d.closed&&d.late?' ／ 深夜営業':'')+(!d.closed&&d.events.length?' ／ '+d.events.join('・'):''));
+ const short=header+'\n'+lines.join('\n')+'\n'+NOTICE;
+ const xSize=[...short].reduce((n,c)=>n+(c.codePointAt(0)>0x10ff?2:1),0);
+ return {x:xSize<=260?short:header+'\n'+(eventLines.length?'イベント情報は出勤予定表をご覧ください。\n':'')+'詳細は画像をご確認ください。\n'+NOTICE,ig:short};
+}
+const el=id=>document.getElementById(id);
+let model=null, output=null, version=0;
+function invalidate(){version++;output=null;el('approve').checked=false;el('approve').disabled=true;el('captionX').value='';el('captionIG').value='';el('canvas').getContext('2d').clearRect(0,0,1080,1350);setButtons()}
+function setButtons(){const open=!!output&&el('approve').checked;for(const id of ['copyX','copyIG','download'])el(id).disabled=!open;el('save').disabled=!open||!window.google?.script?.run}
+function showReview(){
+ el('review').replaceChildren();
+ for(const [i,d] of model.days.entries()){
+  const field=document.createElement('fieldset'), legend=document.createElement('legend');
+  legend.textContent=dayLabel(d);field.append(legend);
+  for(const entry of d.pending){
+   const group=document.createElement('div'), label=document.createElement('label'), choice=document.createElement('select');
+   label.textContent='要確認（'+entry.line+'行目） '+entry.value;
+   for(const [value,title] of [['','分類を選択'],['events','イベント'],['cast','出勤キャスト'],['skip','掲載しない']]){
+    const option=document.createElement('option');option.value=value;option.textContent=title;choice.append(option);
+   }
+   choice.onchange=()=>{
+    if(!choice.value)return;
+    const value=entry.value.replace(/^(?:【|\[)|(?:】|\])$/g,'').trim();
+    if(choice.value==='cast'&&!readCast(value)){el('status').textContent='キャスト欄に掲載用の名前と時刻を入力し、この候補は「掲載しない」を選んでください。';choice.value='';return}
+    if(choice.value!=='skip'&&!d[choice.value].includes(value))d[choice.value].push(value);
+    d.pending=d.pending.filter(item=>item!==entry);
+    invalidate();showReview();
+   };
+   label.append(choice);group.append(label);field.append(group);
+  }
+  for(const [key,label,type] of [['cast','出勤キャスト・時刻（例：もか 18:00〜23:30、「、」区切り）','text'],['events','イベント（「、」区切り）','text'],['closed','店休日','checkbox'],['late','深夜営業確定','checkbox']]){
+   const tag=document.createElement('label'), input=document.createElement('input');
+   input.type=type;tag.append(label,input);
+   if(type==='checkbox')input.checked=d[key];else input.value=d[key].join('、');
+   input.oninput=()=>{model.days[i][key]=type==='checkbox'?input.checked:input.value.split('、').map(x=>x.trim()).filter(Boolean);invalidate()};
+   field.append(tag);
+  }
+  el('review').append(field);
+ }
+}
+function validate(days){
+ for(const d of days){
+  if(d.pending.length)throw Error(dayLabel(d)+' に分類未確認の候補があります。確認欄で掲載先を選んでください。');
+  if(d.closed&&(d.cast.length||d.events.length||d.late))throw Error(dayLabel(d)+' は店休日と出勤・イベント情報が重複しています。');
+  if(d.cast.some(s=>!readCast(s))||d.events.some(s=>INTERNAL.test(s)||/来店|\d{1,2}[:：]\d{2}|未定|確認中/.test(s)))throw Error(dayLabel(d)+' に公開できない情報があります。確認欄を修正してください。');
+ }
+ if(!publicDays(days).length)throw Error('掲載できる日程がありません。');
+}
+async function imageFor(file){
+ if(!file)return null;
+ if(!file.type.startsWith('image/')||file.size>4e6)throw Error('画像は1枚4 MB以下で選択してください。');
+ return createImageBitmap(file);
+}
+const ROUNDED_FONT='"M PLUS Rounded 1c","Hiragino Maru Gothic ProN","游ゴシック",sans-serif';
+function write(ctx,value,x,y,size,color,weight=600,max=930,rounded=false){
+ const actualWeight=rounded?(weight>=850?800:weight>=700?700:500):weight;
+ const font=rounded?ROUNDED_FONT:'"Hiragino Sans","Noto Sans CJK JP",sans-serif';
+ ctx.fillStyle=color;ctx.font=actualWeight+' '+size+'px '+font;
+ ctx.fillText(value,x,y,max);
+}
+function plum(ctx,x,y,r,petals,center){
+ ctx.fillStyle=petals;
+ for(let i=0;i<5;i++){
+  const angle=i*Math.PI*2/5-Math.PI/2;
+  ctx.beginPath();ctx.arc(x+Math.cos(angle)*r*.56,y+Math.sin(angle)*r*.56,r*.48,0,Math.PI*2);ctx.fill();
+ }
+ ctx.fillStyle=center;ctx.beginPath();ctx.arc(x,y,r*.25,0,Math.PI*2);ctx.fill();
+}
+function lantern(ctx,x,y,theme){
+ ctx.strokeStyle=theme.accent;ctx.lineWidth=2;
+ ctx.beginPath();ctx.moveTo(x,y-33);ctx.lineTo(x,y-19);ctx.moveTo(x,y+18);ctx.lineTo(x,y+33);ctx.stroke();
+ ctx.fillStyle='#ef7897';ctx.beginPath();ctx.ellipse(x,y,23,18,0,0,Math.PI*2);ctx.fill();
+ ctx.beginPath();ctx.ellipse(x,y,12,18,0,0,Math.PI*2);ctx.stroke();
+ ctx.fillStyle=theme.accent;ctx.fillRect(x-12,y-20,24,4);ctx.fillRect(x-12,y+16,24,4);
+}
+const WEEK_CARD_GAP=9, WEEK_BODY_TOP=172, WEEK_BODY_BOTTOM=1254, WEEK_TEXT_WIDTH=810;
+function textWidth(ctx,value,size,weight){
+ ctx.font=weight+' '+size+'px "Hiragino Sans","Noto Sans CJK JP",sans-serif';
+ return Math.ceil(ctx.measureText(value).width);
+}
+function weekCards(ctx,days,size){
+ const lineHeight=Math.ceil(size*1.38), headingHeight=Math.max(29,size+12);
+ return publicDays(days).map(day=>{
+  const lines=[];
+  let line=[], used=0;
+  for(const value of day.closed?['店休日']:[...day.cast,...(day.late?['深夜営業']:[])]){
+   const split=value.lastIndexOf('（');
+   const name=split<0?value:value.slice(0,split);
+   const time=split<0?'':value.slice(split);
+   const nameWidth=textWidth(ctx,name,size,800), timeWidth=textWidth(ctx,time,size,550);
+   const width=Math.min(WEEK_TEXT_WIDTH,nameWidth+timeWidth);
+   if(line.length&&used+width>WEEK_TEXT_WIDTH){lines.push(line);line=[];used=0}
+   line.push({name,time,x:used,width,nameWidth,timeWidth});
+   used+=width+20;
+  }
+  if(line.length)lines.push(line);
+  const height=Math.max(48,22+day.events.length*headingHeight+lines.length*lineHeight);
+  return {day,lines,height,lineHeight,headingHeight};
+ });
+}
+function draw(canvas,theme,days,logo,art){
+ const ctx=canvas.getContext('2d');
+ const text=(value,x,y,size,color,weight,max)=>write(ctx,value,x,y,size,color,weight,max,theme.rounded);
+ const available=WEEK_BODY_BOTTOM-WEEK_BODY_TOP;
+ let size=31, cards, height;
+ do{
+  cards=weekCards(ctx,days,size);
+  height=cards.reduce((sum,card)=>sum+card.height+WEEK_CARD_GAP,0)-WEEK_CARD_GAP;
+  if(height<=available||size===12)break;
+  size--;
+ }while(true);
+ ctx.fillStyle=theme.bg;ctx.fillRect(0,0,1080,1350);
+ if(art){const scale=Math.max(1080/art.width,160/art.height),w=art.width*scale,h=art.height*scale;ctx.save();ctx.beginPath();ctx.rect(0,0,1080,160);ctx.clip();ctx.globalAlpha=.22;ctx.drawImage(art,(1080-w)/2,(160-h)/2,w,h);ctx.restore()}
+ ctx.strokeStyle=theme.accent;ctx.globalAlpha=.48;ctx.lineWidth=2;ctx.strokeRect(20,20,1040,1310);ctx.globalAlpha=1;
+ ctx.fillStyle=theme.accent;ctx.fillRect(42,31,88,4);ctx.fillRect(950,1314,88,4);
+ text(theme.name,48,67,32,theme.accent,800,760);
+ text('週間出勤予定',45,122,52,theme.chinese?'#fff1f4':'#fff',850,760);
+ text(dayLabel(days[0])+' — '+dayLabel(days.at(-1)),49,151,25,'#fff',700);
+ if(theme.chinese){
+  plum(ctx,800,78,15,theme.alt,theme.accent);
+  plum(ctx,829,58,8,'#e782a3',theme.accent);
+  if(!logo){lantern(ctx,959,81,theme);plum(ctx,895,107,10,'#e782a3',theme.accent);}
+ }
+ if(logo){const scale=Math.min(161/logo.width,108/logo.height);ctx.drawImage(logo,862+(161-logo.width*scale)/2,35,logo.width*scale,logo.height*scale)}
+ else if(!theme.chinese)text(theme.mark,865,94,30,theme.accent,800,158);
+ const stretch=Math.max(0,Math.floor((available-height)/cards.length));
+ ctx.save();
+ ctx.translate(0,WEEK_BODY_TOP);
+ ctx.scale(1,Math.min(1,available/height));
+ let y=0;
+ for(const card of cards){
+  const {day,lines,lineHeight,headingHeight}=card;
+  const h=card.height+stretch, event=day.events.length>0;
+  const birthday=theme.chinese&&day.events.some(title=>/生誕|誕生日/.test(title));
+  ctx.fillStyle=theme.card;ctx.fillRect(42,y,996,h);
+  ctx.fillStyle=theme.bg;ctx.globalAlpha=.31;ctx.fillRect(42,y,144,h);ctx.globalAlpha=1;
+  if(event){ctx.fillStyle=birthday?theme.birthday:theme.alt;ctx.globalAlpha=birthday?1:.19;ctx.fillRect(186,y,852,h);ctx.globalAlpha=1;}
+  ctx.fillStyle=birthday||!event?theme.accent:theme.alt;ctx.fillRect(42,y,5,h);
+  text(dayLabel(day),57,y+33,27,theme.accent,800,118);
+  if(birthday)plum(ctx,156,y+53,10,theme.alt,theme.accent);
+  let baseline=y+11+Math.floor(stretch/2);
+  for(const title of day.events){
+   const color=birthday?theme.accent:theme.alt;
+   ctx.fillStyle=color;ctx.fillRect(202,baseline+6,5,Math.max(12,headingHeight-14));
+   text(title,215,baseline+headingHeight-8,Math.max(24,size+4),color,850,790);
+   baseline+=headingHeight;
+  }
+  for(const line of lines){
+   baseline+=lineHeight;
+   for(const entry of line){
+    const proportion=entry.width/Math.max(1,entry.nameWidth+entry.timeWidth);
+    const x=202+entry.x;
+    text(entry.name,x,baseline-6,size,'#fff',800,Math.max(1,entry.nameWidth*proportion));
+    if(entry.time)text(entry.time,x+entry.nameWidth*proportion,baseline-6,size,'#fff',550,Math.max(1,entry.timeWidth*proportion));
+   }
+  }
+  y+=h+WEEK_CARD_GAP;
+ }
+ ctx.restore();
+ ctx.fillStyle=theme.accent;ctx.fillRect(45,1271,990,2);
+ text(NOTICE,48,1306,27,'#fff');
+}
+function asData(file){return new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=reject;reader.readAsDataURL(file)})}
+function loadRules(){
+ try{el('timeRules').value=localStorage.getItem('shift-rules-'+el('shop').value)??DEFAULT_RULES}
+ catch{el('timeRules').value=DEFAULT_RULES}
+}
+function loadEventKeywords(){
+ try{el('eventKeywords').value=localStorage.getItem('shift-events-'+el('shop').value)??''}
+ catch{el('eventKeywords').value=''}
+}
+function startApp(){
+ const permitted=document.documentElement.dataset.allowedShops?.split(',');
+ for(const [key,value] of Object.entries(THEMES)){
+  if(permitted&&!permitted.includes(key))continue;
+  const opt=document.createElement('option');opt.value=key;opt.textContent=value.name;el('shop').append(opt);
+ }
+ if(permitted?.length===1)el('shop').disabled=true;
+ loadRules();
+ loadEventKeywords();
+ showDestinations();
+ el('timeRules').oninput=()=>{
+  invalidate();
+  try{
+   parseRules(el('timeRules').value);
+   localStorage.setItem('shift-rules-'+el('shop').value,el('timeRules').value);
+   el('status').textContent='この店舗の変換ルールを保存しました。';
+  }catch(e){el('status').textContent=e.message}
+ };
+ el('eventKeywords').oninput=()=>{
+  try{localStorage.setItem('shift-events-'+el('shop').value,el('eventKeywords').value)}catch{}
+  invalidate();model=null;el('review').replaceChildren();el('render').disabled=true;
+  el('notes').textContent='キーワードを変更したため、シフトを読み取り直してください。';
+ };
+ el('parse').onclick=()=>{
+  invalidate();
+  try{model=parseShift(el('week').value,el('raw').value,eventWords(el('eventKeywords').value));showReview();el('notes').textContent=model.skipped.length?'\n自動掲載しなかった行 '+model.skipped.join('、')+'。元の文章と照合してください。':'';el('render').disabled=false}
+  catch(e){model=null;el('review').replaceChildren();el('render').disabled=true;el('notes').textContent=e.message}
+ };
+ for(const id of ['week','raw'])el(id).oninput=()=>{invalidate();model=null;el('render').disabled=true;el('review').replaceChildren();el('notes').textContent='再読み取りしてください。'};
+ el('shop').onchange=()=>{for(const id of ['logo','art','flyers'])el(id).value='';loadRules();loadEventKeywords();showDestinations();invalidate();if(model){model=null;el('review').replaceChildren();el('render').disabled=true;el('notes').textContent='店舗を変更したため、シフトを読み取り直してください。'}};
+ for(const id of ['logo','art','flyers'])el(id).onchange=invalidate;
+ el('render').onclick=async()=>{
+  invalidate();const stamp=version;
+  try{
+   if(!model)return;
+   const days=JSON.parse(JSON.stringify(model.days)),shop=el('shop').value, start=el('week').value;
+   validate(days);
+   const rules=parseRules(el('timeRules').value);
+   for(const d of days)d.cast=d.cast.map(value=>publicCast(value,rules));
+   const files=[...el('flyers').files];
+   if(files.length>4||files.some(f=>!f.type.startsWith('image/')||f.size>4e6)||files.reduce((n,f)=>n+f.size,0)>8e6)throw Error('フライヤーは4枚・各4 MB・合計8 MBまでです。');
+   const [logo,art]=await Promise.all([imageFor(el('logo').files[0]),imageFor(el('art').files[0])]);
+   if(THEMES[shop].rounded&&document.fonts){
+    const glyphs='週間出勤予定'+THEMES[shop].name+NOTICE+days.flatMap(d=>[dayLabel(d),...d.cast,...d.events]).join('');
+    let timer;
+    try{
+     await Promise.race([
+      Promise.all([500,700,800].map(weight=>document.fonts.load(weight+' 32px "M PLUS Rounded 1c"',glyphs))),
+      new Promise(resolve=>{timer=setTimeout(resolve,2200)})
+     ]);
+    }catch{}finally{clearTimeout(timer)}
+   }
+   if(stamp!==version){logo?.close();art?.close();return}
+   try{draw(el('canvas'),THEMES[shop],days,logo,art)}finally{logo?.close();art?.close()}
+   const text=captions(THEMES[shop],days,start);
+   output={shop,start,text,files,png:el('canvas').toDataURL('image/png')};
+   el('captionX').value=text.x;el('captionIG').value=text.ig;el('approve').disabled=false;
+   el('status').textContent='予定表 1枚。確認後に保存できます。別添フライヤー '+files.length+'枚'+(files.length?'（'+files.map(f=>f.name).join('、')+'）':'')+'。';
+  }catch(e){invalidate();el('status').textContent=e.message}
+ };
+ el('approve').onchange=setButtons;
+ for(const [id,key] of [['copyX','x'],['copyIG','ig']])el(id).onclick=async()=>{try{await navigator.clipboard.writeText(output.text[key]);el('status').textContent='コピーしました。'}catch{el(key==='x'?'captionX':'captionIG').select();el('status').textContent='選択した文面をコピーしてください。'}};
+ el('download').onclick=()=>{const a=document.createElement('a');a.download=output.shop+'-'+output.start+'.png';a.href=output.png;a.click()};
+ el('save').onclick=async()=>{
+  const snapshot=output;el('save').disabled=true;
+  try{
+   const flyers=await Promise.all(snapshot.files.map(async f=>({name:f.name,data:await asData(f)})));
+   if(output!==snapshot||!el('approve').checked){setButtons();return}
+   const payload={shop:snapshot.shop,start:snapshot.start,text:snapshot.text,png:snapshot.png,flyers};
+   const bytes=new TextEncoder().encode(JSON.stringify(payload));
+   const digest=await crypto.subtle.digest('SHA-256',bytes);
+   if(output!==snapshot||!el('approve').checked){setButtons();return}
+   payload.contentKey=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+   google.script.run.withSuccessHandler(r=>{el('status').replaceChildren(r.duplicate?'同じ内容は保存済みです。 ':'Driveに保存しました。 ');const a=document.createElement('a');a.href=r.url;a.textContent='成果物を開く';a.target='_blank';a.rel='noopener';setButtons()})
+    .withFailureHandler(e=>{el('status').textContent=e.message;setButtons()})
+    .saveApproved(payload);
+  }catch(e){el('status').textContent=e.message;setButtons()}
+ };
+}
+if(typeof document!=='undefined')startApp();
+</script></html>
+<!doctype html>
+<html lang="ja"><meta name="robots" content="noindex,nofollow"><script src="../common/gas-shim.js"></script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>週間出勤予定表メーカー</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&amp;display=swap">
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f1f7;color:#211831;font:16px system-ui,sans-serif}header{background:#211831;color:white;padding:24px max(20px,calc((100% - 1150px)/2))}h1{margin:0;font-size:clamp(22px,4vw,34px)}main{max-width:1190px;margin:auto;padding:20px;display:grid;grid-template-columns:1fr 1fr;gap:20px;align-items:start}section{background:white;padding:20px;border:1px solid #ddd5e7;border-radius:14px}label{display:block;margin:12px 0 5px}input,textarea,select,button{font:inherit}input:not([type=checkbox]),textarea,select{width:100%;padding:8px;border:1px solid #aaa0b8;border-radius:6px}textarea{resize:vertical}button{margin:8px 5px 0 0;padding:9px 13px;color:white;background:#5c328b;border:0;border-radius:7px;cursor:pointer}button:disabled{background:#ddd6e4;color:#51495a}canvas{width:100%;height:auto;background:#eee}small,#status{color:#5a416d;white-space:pre-wrap}fieldset{border:1px solid #ddd5e7;margin:8px 0}h2{margin-top:0}summary{cursor:pointer}@media(max-width:770px){main{grid-template-columns:1fr}}
+</style>
+<header><h1>週間出勤予定表メーカー</h1></header>
+<main>
+<section>
+<label for="shop">店舗</label><select id="shop"></select>
+<p id="destinations" aria-live="polite"></p>
+<label for="week">掲載開始日（7日間）</label><input type="date" id="week">
+<label for="raw">LINEのシフト文章</label><textarea id="raw" rows="9" placeholder="12月12日（土）&#10;-23:30 もか"></textarea>
+<button id="parse">シフトを読み取る</button><small id="notes"></small>
+<div id="review"></div>
+<details><summary>店舗別のイベント判定キーワード</summary>
+<label for="eventKeywords">追加キーワード（1行に1件）</label>
+<textarea id="eventKeywords" rows="3" maxlength="1200"></textarea>
+<small>店舗ごとにこのブラウザに保存します。未登録の告知は「イベント：名称」で指定できます。</small>
+</details>
+<details><summary>店舗別の退勤時刻変換</summary>
+<label for="timeRules">変換前=掲載時刻（1行に1件。空欄は変換なし）</label>
+<textarea id="timeRules" rows="3"></textarea>
+</details>
+<details><summary>ロゴ・広告素材・イベントフライヤー</summary>
+<label for="logo">公式ロゴ（画像）</label><input type="file" id="logo" accept="image/*">
+<label for="art">広告素材（画像・ヘッダー背景）</label><input type="file" id="art" accept="image/*">
+<label for="flyers">イベントフライヤー（確認後に別添する画像）</label><input type="file" multiple id="flyers" accept="image/*">
+</details>
+<button id="render" disabled>公開用プレビューを作成</button>
+</section>
+<section>
+<h2>公開前プレビュー</h2>
+<canvas id="canvas" width="1080" height="1350" aria-label="予定表の画像プレビュー"></canvas>
+<label for="captionX">X用投稿文</label><textarea id="captionX" rows="7" readonly></textarea>
+<label for="captionIG">Instagram用投稿文</label><textarea id="captionIG" rows="9" readonly></textarea>
+<label><input type="checkbox" id="approve" disabled> 店舗・期間・掲載名・イベント・添付を確認した</label>
+<button id="copyX" disabled>X文をコピー</button><button id="copyIG" disabled>Instagram文をコピー</button>
+<button id="download" disabled>画像を保存</button><button id="save" disabled>Google Driveに保存</button>
+<p id="status" aria-live="polite"></p>
+</section>
+</main>
+<script>
+const THEMES={
+ crossover:{name:'クロスオーバー本店',en:'CROSSOVER',bg:'#140e29',card:'#231945',accent:'#66ffdd',alt:'#e881ff',mark:'▰ ▰ ▱'},
+ mimi:{name:'チャイナカフェ mi-mi',en:'CHINA CAFE MI-MI',bg:'#380e1d',card:'#602036',accent:'#ffdc92',alt:'#ffb0c4',mark:'◆ ◇ ◆',rounded:true,chinese:true,birthday:'#8e3253'},
+ twinkle:{name:'とぅいんくる☆すたー',en:'TWINKLE STAR',bg:'#321642',card:'#52235d',accent:'#ffd0f0',alt:'#d9b6ff',mark:'✦ ✧ ✦',rounded:true}
+};
+const WEEKDAYS='日月火水木金土';
+const DESTINATIONS={
+ crossover:{x:['CrossOver_2021',true],ig:['crossoverfukuoka',true]},
  mimi:{x:['china_tenjin',false],ig:null},
  twinkle:{x:['TwinkleStar_FK',false],ig:null}
 };
