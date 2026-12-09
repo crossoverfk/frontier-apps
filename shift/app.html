@@ -129,8 +129,15 @@ function parseShift(start,raw,keywords=[]){
  let current=null;
  raw.normalize('NFKC').split(/\r?\n/).forEach((original,i)=>{
   let line=original.trim().replace(/^[■●▶◆]+\s*/,''); if(!line)return;
-  const header=line.match(/^(?:(\d{4})[\/年-])?(\d{1,2})[\/月.-](\d{1,2})(?:日)?\s*(?:\(?([日月火水木金土])(?:曜日)?\)?(?=\s|[:：]|$))?\s*[:：]?\s*(.*)$/);
-  if(header){
+  let header=line.match(/^(?:(\d{4})[\/年-])?(\d{1,2})[\/月.-](\d{1,2})(?:日)?\s*(?:\(?([日月火水木金土])(?:曜日)?\)?(?=\s|[:：]|$))?\s*[:：]?\s*(.*)$/);
+  const dayOnly=!header&&line.match(/^(\d{1,2})日\s*\(?([日月火水木金土])(?:曜日)?\)?\s*[:：]?\s*(.*)$/);
+  if(dayOnly){
+   current=days.find(d=>d.day===+dayOnly[1]&&d.weekday===dayOnly[2]);
+   if(!current){skipped.push(i+1);return}
+   line=dayOnly[3]; if(!line)return;
+   if(/^\d+階(?:で)?営業$/.test(line)){if(!current.events.includes(line))current.events.push(line);return}
+   header=dayOnly;
+  }else if(header){
    current=days.find(d=>d.month===+header[2]&&d.day===+header[3]&&(!header[1]||d.key.startsWith(header[1]))&&(!header[4]||header[4]===d.weekday));
    if(!current){skipped.push(i+1);return}
    line=header[5]; if(!line)return;
