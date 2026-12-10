@@ -66,6 +66,19 @@ a{color:var(--c)}
   <div class="muted">指定した時刻から5分以内に公開されます。公開されるまでは履歴から取り消し・編集できます。</div>
   <div id="msg"></div>
 </section>
+<section id="openSec" style="display:none">
+  <h2>オープンツイート（毎日の出勤キャスト）</h2>
+  <div class="muted">出勤表を保存しておくと、毎朝8時にその日のX用の下書きが自動でできます（投稿履歴に「オープンツイート」と表示）。内容を確認して「公開する」を押してください。</div>
+  <label>店舗</label><select id="openShop"></select>
+  <div class="row" style="margin-top:8px"><input type="date" id="openDate" style="flex:1;min-width:160px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px"><button type="button" id="openMake">この日の下書きを作る（作り直す）</button></div>
+  <details style="margin-top:10px"><summary>キャストのXアカウント登録・文章の設定</summary>
+  <label>最初の行（{日付} は 12/12（土） のように変わります）</label><input type="text" id="openHead">
+  <label>最後の文（なくても大丈夫です）</label><input type="text" id="openFoot">
+  <label>キャストとXアカウント（名前は出勤表と同じ表記で）</label><div id="castList"></div>
+  <div class="row" style="margin-top:6px"><button type="button" id="castAdd">＋ キャストを追加</button><button type="button" class="primary" id="castSave">登録を保存</button></div>
+  </details>
+  <div id="openMsg"></div>
+</section>
 <section>
   <h2>投稿履歴</h2><div class="row"><button type="button" id="reload">更新</button></div>
   <div id="history"></div>
@@ -182,6 +195,17 @@ el('tagAddBtn').onclick=()=>{let t=el('tagAdd').value.trim().replace(/[\s　]+/g
 el('addLink').onclick=()=>{const s=shopCfg();el('text').value=(el('text').value.trim()+'\n\nお申し込みはこちら\n'+s.link).trim();regen()};
 el('newPost').onclick=()=>{if(!confirm('入力中の内容を消して、新しい投稿を作りますか？（保存していない内容は消えます）'))return;postId=newId();images=[];['text','textX','textIG','at'].forEach(i=>el(i).value='');curSched='';delete el('textX').dataset.touched;resetTags();renderThumbs();msg('')};
 el('reload').onclick=loadHistory;
+const OPEN_IDS=['mimi','twinkle'];let castRows=[];
+function omsg(t,ok){el('openMsg').innerHTML='';if(!t)return;const d=document.createElement('div');d.className='msg '+(ok?'ok':'ng');d.textContent=t;el('openMsg').append(d)}
+function renderCast(){el('castList').innerHTML='';castRows.forEach((c,i)=>{const r=document.createElement('div');r.className='row';r.style.margin='4px 0';
+ const n=document.createElement('input');n.type='text';n.placeholder='名前';n.value=c.name;n.style.flex='1';n.style.minWidth='110px';n.oninput=()=>c.name=n.value;
+ const h=document.createElement('input');h.type='text';h.placeholder='@ID';h.value=c.handle?'@'+c.handle:'';h.style.flex='1';h.style.minWidth='130px';h.oninput=()=>c.handle=h.value;
+ const d=document.createElement('button');d.type='button';d.textContent='削除';d.onclick=()=>{castRows.splice(i,1);renderCast()};r.append(n,h,d);el('castList').append(r)})}
+async function loadCast(){omsg('');const r=await api({action:'pcast',shop:el('openShop').value});if(!r.ok)return omsg(r.error);el('openHead').value=r.cfg.head||'';el('openFoot').value=r.cfg.foot||'';castRows=r.cfg.cast.map(c=>({name:c.name,handle:c.handle}));renderCast()}
+el('openShop').onchange=loadCast;
+el('castAdd').onclick=()=>{castRows.push({name:'',handle:''});renderCast()};
+el('castSave').onclick=async()=>{el('castSave').disabled=true;try{const r=await api({action:'pcastset',shop:el('openShop').value,cfg:{head:el('openHead').value,foot:el('openFoot').value,cast:castRows.filter(c=>c.name.trim())}});if(r.ok){castRows=r.cfg.cast.map(c=>({name:c.name,handle:c.handle}));renderCast();omsg('登録を保存しました（'+castRows.length+'人）。',true)}else omsg(r.error)}catch(e){omsg('通信エラーです。もう一度お試しください。')}el('castSave').disabled=false};
+el('openMake').onclick=async()=>{el('openMake').disabled=true;omsg('作っています…',true);try{const r=await api({action:'popen',shop:el('openShop').value,date:el('openDate').value});if(r.ok){omsg('下書きを作りました。'+(r.missing?'（Xアカウントが未登録のキャストが'+r.missing+'人います）':'')+'\n下の投稿履歴の「下書きを開く」から確認して公開してください。',true);loadHistory()}else omsg(r.error)}catch(e){omsg('通信エラーです。もう一度お試しください。')}el('openMake').disabled=false};
 const NAMES={x:'X',ig:'Instagram'};
 async function loadHistory(){
  const r=await api({action:'plist'});const h=el('history');h.innerHTML='';
@@ -189,7 +213,7 @@ async function loadHistory(){
  if(!r.posts.length){h.innerHTML='<div class="muted">まだ投稿はありません。</div>';return}
  r.posts.forEach(p=>{const d=document.createElement('div');d.className='hist';
   const shop=(cfg.shops.find(s=>s.id===p.shop)||{name:p.shop}).name;
-  const t=document.createElement('div');t.innerHTML='<b></b> <span class="muted"></span>';t.querySelector('b').textContent=shop+(p.source==='shift'?'（出勤表）':'');t.querySelector('.muted').textContent=new Date(p.updated).toLocaleString('ja-JP')+' '+(p.by||'');
+  const t=document.createElement('div');t.innerHTML='<b></b> <span class="muted"></span>';t.querySelector('b').textContent=shop+(p.source==='shift'?'（出勤表）':p.source==='open'?'（オープンツイート）':'');t.querySelector('.muted').textContent=new Date(p.updated).toLocaleString('ja-JP')+' '+(p.by||'');
   const body=document.createElement('div');body.textContent=p.title||'（本文なし）';
   const st=document.createElement('div');let failed=false,any=false;
   ['x','ig'].forEach(k=>{if(!p.targets||!p.targets[k])return;const v=(p.results||{})[k];const s=document.createElement('span');const status=v?v.status:'draft';any=any||!!v;if(status==='failed')failed=true;
@@ -219,7 +243,9 @@ async function openPost(id){
  if(!cfg.ok){el('fatal').style.display='block';el('fatal').textContent=cfg.error;return}
  el('who').textContent=cfg.who;cfg.shops.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;el('shop').append(o)});
  if(cfg.shops.length===1)el('shop').disabled=true;
- el('app').style.display='block';renderTargets();resetTags();regen();renderThumbs();loadHistory();
+ el('app').style.display='block';renderTargets();resetTags();regen();
+ const os=cfg.shops.filter(s=>OPEN_IDS.includes(s.id));if(os.length){os.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;el('openShop').append(o)});if(os.length===1)el('openShop').disabled=true;el('openDate').value=new Date(Date.now()+9*3600e3).toISOString().slice(0,10);el('openSec').style.display='block';loadCast()}
+renderThumbs();loadHistory();
 })();
 </script>
 </body></html>
