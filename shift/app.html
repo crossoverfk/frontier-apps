@@ -175,9 +175,9 @@ function publicDays(days){return days.filter(d=>d.closed||d.late||d.cast.length|
 function dayLabel(d){return d.month+'/'+d.day+'（'+d.weekday+'）'}
 function dayText(d){return d.closed?'店休日':d.cast.join('・')}
 // Instagramに自動で付けるハッシュタグ（店舗ごと）
-const IG_TAGS={'CHINA CAFE MI-MI':'#チャイナカフェ #コンカフェ #天神 #福岡 #天神コンカフェ #福岡コンカフェ #チャイナ服 #mimi #出勤予定',
- 'TWINKLE STAR':'#メイドカフェ #コンカフェ #天神 #福岡 #天神メイドカフェ #福岡メイドカフェ #メイド #とぅいんくるすたー #出勤予定',
- 'CROSSOVER':'#アニソンバー #ゲームバー #天神 #福岡 #クロスオーバー #出勤予定'};
+const IG_TAGS={'CHINA CAFE MI-MI':'#チャイナカフェ #コンカフェ #天神 #福岡 #天神コンカフェ #福岡コンカフェ #チャイナ服 #mimi #出勤予定 #アイドル',
+ 'TWINKLE STAR':'#メイドカフェ #コンカフェ #天神 #福岡 #天神メイドカフェ #福岡メイドカフェ #メイド #とぅいんくるすたー #出勤予定 #アイドル',
+ 'CROSSOVER':'#アニソンバー #ゲームバー #天神 #福岡 #クロスオーバー #出勤予定 #アイドル'};
 function captions(theme,days,start){
  const rows=publicDays(days);
  const range=start.replaceAll('-','/')+'〜'+days[6].key.replaceAll('-','/');
