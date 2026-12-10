@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>SNS投稿</title>
+<style>
+:root{--c:#5b3a8c;--bg:#f6f4fa;--line:#d9d3e6;--ok:#1d7a3a;--ng:#c0392b}
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;background:var(--bg);color:#222;line-height:1.6}
+header{background:var(--c);color:#fff;padding:12px 16px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+header small{font-weight:400;opacity:.85}
+main{max-width:760px;margin:0 auto;padding:12px}
+section{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+h2{font-size:16px;margin:0 0 10px}
+label{display:block;font-size:13px;color:#555;margin:10px 0 4px}
+select,textarea,input[type=text]{width:100%;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+textarea{min-height:110px;resize:vertical}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.chk{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;margin:4px 0}
+.chk input{width:20px;height:20px}
+.muted{color:#777;font-size:12px}
+.count{font-size:12px;text-align:right;color:#666}.count.over{color:var(--ng);font-weight:700}
+button{font-size:15px;padding:11px 16px;border-radius:10px;border:1px solid var(--c);background:#fff;color:var(--c);cursor:pointer}
+button.primary{background:var(--c);color:#fff}button:disabled{opacity:.45;cursor:not-allowed}
+.thumbs{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.thumb{position:relative;width:96px}.thumb img{width:96px;height:96px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+.thumb .ctl{display:flex;justify-content:space-between}.thumb .ctl button{padding:2px 8px;font-size:12px}
+.pv{border:1px dashed var(--line);border-radius:10px;padding:10px;margin-top:8px;white-space:pre-wrap;font-size:14px}
+.pv h3{margin:0 0 6px;font-size:14px}.pvimgs{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.pvimgs img{width:64px;height:64px;object-fit:cover;border-radius:6px}
+.msg{padding:10px;border-radius:8px;margin-top:10px;white-space:pre-wrap}.msg.ok{background:#e8f6ec;color:var(--ok)}.msg.ng{background:#fdecea;color:var(--ng)}
+.hist{border-top:1px solid var(--line);padding:10px 0}.hist:first-child{border-top:none}
+.st{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;margin-right:6px;border:1px solid}
+.st.posted{color:var(--ok);border-color:var(--ok)}.st.failed{color:var(--ng);border-color:var(--ng)}.st.posting{color:#b8860b;border-color:#b8860b}.st.draft{color:#777;border-color:#bbb}
+a{color:var(--c)}
+</style></head><body>
+<header><span>SNS投稿</span><small id="who"></small></header>
+<main>
+<div id="fatal" class="msg ng" style="display:none"></div>
+<div id="app" style="display:none">
+<section>
+  <h2>1. 投稿内容</h2>
+  <label>店舗・事業</label><select id="shop"></select>
+  <label>投稿先</label><div id="targets"></div>
+  <label>本文（共通）</label><textarea id="text" placeholder="例）本日も14時から営業します！&#10;皆さまのご来店をお待ちしております。"></textarea>
+  <div class="row" id="linkRow" style="display:none;margin-top:6px"><button type="button" id="addLink">申込ページのURLを入れる</button><span class="muted">※XはURL入りの投稿だけ料金が上がります（1件約30円）</span></div>
+  <label>画像（最大10枚・Xは先頭4枚・Instagramは1枚以上必須）</label>
+  <input type="file" id="files" accept="image/*" multiple>
+  <div class="thumbs" id="thumbs"></div>
+</section>
+<section>
+  <h2>2. 媒体ごとの文章（共通の本文から自動作成・個別に修正できます）</h2>
+  <div class="row"><button type="button" id="regen">共通の本文から作り直す</button></div>
+  <label>X用</label><textarea id="textX"></textarea><div class="count" id="countX"></div>
+  <label>Instagram用</label><textarea id="textIG"></textarea><div class="count" id="countIG"></div>
+</section>
+<section>
+  <h2>3. プレビュー（公開前に必ず確認）</h2>
+  <div id="preview"></div>
+  <label class="chk"><input type="checkbox" id="confirm"> 店舗・投稿先・文章・画像を確認しました</label>
+  <div class="row" style="margin-top:8px"><button type="button" id="save">下書き保存</button><button type="button" class="primary" id="publish" disabled>公開する</button><button type="button" id="newPost">新しい投稿を作る</button></div>
+  <div id="msg"></div>
+</section>
+<section>
+  <h2>投稿履歴</h2><div class="row"><button type="button" id="reload">更新</button></div>
+  <div id="history"></div>
+</section>
+</div>
+</main>
+<script>
+const API='https://script.google.com/macros/s/AKfycbwzkBwKO70CWF5vg8NobWhw-R8xtw4r111XcxCiA0QLMoYVlpk8gfFhBOaAAg6Qu8dB/exec';
+const TOKEN=(location.hash.match(/k=([a-f0-9]{64})/)||[])[1]||'';
+const el=id=>document.getElementById(id);
+let cfg=null, images=[], postId=newId(), busy=false, current=null;
+function newId(){const a=new Uint8Array(16);crypto.getRandomValues(a);return 'p'+[...a].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,30)}
+async function api(body){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(Object.assign({token:TOKEN},body))});return r.json()}
+function shopCfg(){return cfg.shops.find(s=>s.id===el('shop').value)}
+function xLen(t){return [...t].reduce((n,c)=>n+(c.codePointAt(0)>0x10ff?2:1),0)}
+function msg(t,ok){el('msg').innerHTML='';if(!t)return;const d=document.createElement('div');d.className='msg '+(ok?'ok':'ng');d.textContent=t;el('msg').append(d)}
+function setBusy(b){busy=b;['save','publish','regen','newPost'].forEach(i=>el(i).disabled=b||(i==='publish'&&!el('confirm').checked));}
+
+function renderTargets(){
+ const s=shopCfg();el('targets').innerHTML='';
+ [['x','X'],['ig','Instagram']].forEach(([k,label])=>{
+  const t=s.targets[k];const w=document.createElement('label');w.className='chk';
+  const c=document.createElement('input');c.type='checkbox';c.id='t_'+k;c.checked=t.enabled;c.disabled=!t.enabled;c.onchange=update;
+  w.append(c,document.createTextNode(label+(t.handle?' @'+t.handle:'')+(t.enabled?'':'（未接続・準備中）')));el('targets').append(w);
+ });
+ el('linkRow').style.display=s.link?'flex':'none';
+}
+function regen(){
+ const t=el('text').value.trim();el('textIG').value=t;
+ let x=t;if(xLen(x)>280){x=[...x].reduce((o,c)=>xLen(o+c)>276?o:o+c,'')+'…'}el('textX').value=x;update();
+}
+function update(){
+ const lx=xLen(el('textX').value);el('countX').textContent='X '+lx+' / 280（全角は2として数えます）';el('countX').className='count'+(lx>280?' over':'');
+ const li=[...el('textIG').value].length;el('countIG').textContent='Instagram '+li+' / 2200';el('countIG').className='count'+(li>2200?' over':'');
+ const s=shopCfg(), tx=el('t_x')&&el('t_x').checked, ti=el('t_ig')&&el('t_ig').checked;
+ const pv=el('preview');pv.innerHTML='';
+ const head=document.createElement('div');head.className='muted';head.textContent='店舗：'+s.name+'　投稿ID：'+postId.slice(0,8);pv.append(head);
+ const box=(title,text,imgs)=>{const d=document.createElement('div');d.className='pv';const h=document.createElement('h3');h.textContent=title;d.append(h,document.createTextNode(text||'（文章なし）'));const g=document.createElement('div');g.className='pvimgs';imgs.forEach(src=>{const i=document.createElement('img');i.src=src;g.append(i)});d.append(g);pv.append(d)};
+ if(tx)box('X @'+s.targets.x.handle,el('textX').value,images.slice(0,4));
+ if(ti)box('Instagram @'+s.targets.ig.handle,el('textIG').value,images);
+ if(!tx&&!ti){const p=document.createElement('div');p.className='msg ng';p.textContent='投稿先が選ばれていません。';pv.append(p)}
+ el('confirm').checked=false;setBusy(busy);
+}
+function renderThumbs(){
+ el('thumbs').innerHTML='';
+ images.forEach((src,i)=>{const t=document.createElement('div');t.className='thumb';const im=document.createElement('img');im.src=src;
+  const c=document.createElement('div');c.className='ctl';
+  const l=document.createElement('button');l.textContent='←';l.type='button';l.disabled=i===0;l.onclick=()=>{[images[i-1],images[i]]=[images[i],images[i-1]];renderThumbs()};
+  const x=document.createElement('button');x.textContent='削除';x.type='button';x.onclick=()=>{images.splice(i,1);renderThumbs()};
+  c.append(l,x);t.append(im,c);el('thumbs').append(t)});
+ update();
+}
+// 画像は長辺1440pxのJPEGに縮小し、Instagramの比率（縦4:5〜横1.91:1）に収まらない場合は白い余白を付けます
+function loadImage(file){return new Promise((ok,ng)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{
+ let w=im.width,h=im.height;const sc=Math.min(1,1440/Math.max(w,h));w=Math.round(w*sc);h=Math.round(h*sc);
+ let cw=w,ch=h;if(w/h<0.8)cw=Math.ceil(h*0.8);if(w/h>1.91)ch=Math.ceil(w/1.91);
+ const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cw,ch);g.drawImage(im,(cw-w)/2,(ch-h)/2,w,h);
+ ok(cv.toDataURL('image/jpeg',0.88))};im.onerror=ng;im.src=r.result};r.onerror=ng;r.readAsDataURL(file)})}
+el('files').onchange=async e=>{for(const f of e.target.files){if(images.length>=10){msg('画像は10枚までです。');break}try{images.push(await loadImage(f))}catch(err){msg('画像を読み込めませんでした：'+f.name)}}e.target.value='';renderThumbs()};
+function payload(){return {id:postId,shop:el('shop').value,text:el('text').value,textX:el('textX').value,textIG:el('textIG').value,targets:{x:!!(el('t_x')&&el('t_x').checked),ig:!!(el('t_ig')&&el('t_ig').checked)},images:images}}
+el('save').onclick=async()=>{if(busy)return;setBusy(true);msg('保存しています…',true);try{const r=await api({action:'psave',post:payload()});r.ok?msg('下書きを保存しました。',true):msg(r.error);loadHistory()}catch(e){msg('通信エラーです。もう一度お試しください。')}setBusy(false)};
+el('publish').onclick=async()=>{
+ if(busy||!el('confirm').checked)return;const p=payload();
+ if(!p.targets.x&&!p.targets.ig)return msg('投稿先を選んでください。');
+ if(p.targets.x&&xLen(p.textX||p.text)>280)return msg('X用の文章が長すぎます。');
+ if(p.targets.ig&&!images.length)return msg('Instagramには画像が1枚以上必要です。');
+ if(!confirm(shopCfg().name+' の '+[p.targets.x?'X':'',p.targets.ig?'Instagram':''].filter(Boolean).join('・')+' に公開します。よろしいですか？'))return;
+ setBusy(true);msg('公開しています…（最大1分ほどかかります。画面を閉じないでください）',true);
+ try{const r=await api({action:'ppublish',post:p});showResult(r)}catch(e){msg('通信が途切れました。投稿は続いている可能性があります。履歴で結果を確認してください（もう一度押しても二重投稿にはなりません）。')}
+ setBusy(false);loadHistory();
+};
+function showResult(r){
+ if(!r.ok)return msg(r.error);const res=r.post.results||{};const lines=[];
+ ['x','ig'].forEach(k=>{if(!r.post.targets[k])return;const v=res[k]||{};const n=k==='x'?'X':'Instagram';
+  lines.push(n+'：'+(v.status==='posted'?'公開しました '+(v.url||''):v.status==='failed'?'失敗（'+v.error+'）→ 履歴から失敗側だけ再投稿できます':'処理中'))});
+ if(r.note)lines.push(r.note);const allOk=Object.keys(r.post.targets).filter(k=>r.post.targets[k]).every(k=>res[k]&&res[k].status==='posted');
+ msg(lines.join('\n'),allOk);
+}
+el('confirm').onchange=()=>setBusy(busy);
+el('regen').onclick=regen;
+['textX','textIG'].forEach(i=>el(i).oninput=update);
+el('text').oninput=()=>{if(!el('textX').dataset.touched)regen()};
+el('textX').addEventListener('input',()=>el('textX').dataset.touched=1);
+el('shop').onchange=()=>{renderTargets();update()};
+el('addLink').onclick=()=>{const s=shopCfg();el('text').value=(el('text').value.trim()+'\n\nお申し込みはこちら\n'+s.link).trim();regen()};
+el('newPost').onclick=()=>{if(!confirm('入力中の内容を消して、新しい投稿を作りますか？（保存していない内容は消えます）'))return;postId=newId();images=[];['text','textX','textIG'].forEach(i=>el(i).value='');delete el('textX').dataset.touched;renderThumbs();msg('')};
+el('reload').onclick=loadHistory;
+const NAMES={x:'X',ig:'Instagram'};
+async function loadHistory(){
+ const r=await api({action:'plist'});const h=el('history');h.innerHTML='';
+ if(!r.ok){h.textContent=r.error;return}
+ if(!r.posts.length){h.innerHTML='<div class="muted">まだ投稿はありません。</div>';return}
+ r.posts.forEach(p=>{const d=document.createElement('div');d.className='hist';
+  const shop=(cfg.shops.find(s=>s.id===p.shop)||{name:p.shop}).name;
+  const t=document.createElement('div');t.innerHTML='<b></b> <span class="muted"></span>';t.querySelector('b').textContent=shop+(p.source==='shift'?'（出勤表）':'');t.querySelector('.muted').textContent=new Date(p.updated).toLocaleString('ja-JP')+' '+(p.by||'');
+  const body=document.createElement('div');body.textContent=p.title||'（本文なし）';
+  const st=document.createElement('div');let failed=false,any=false;
+  ['x','ig'].forEach(k=>{if(!p.targets||!p.targets[k])return;const v=(p.results||{})[k];const s=document.createElement('span');const status=v?v.status:'draft';any=any||!!v;if(status==='failed')failed=true;
+   s.className='st '+status;s.textContent=NAMES[k]+'：'+({posted:'公開済み',failed:'失敗',posting:'処理中',draft:'下書き'})[status];
+   if(v&&v.url){const a=document.createElement('a');a.href=v.url;a.target='_blank';a.rel='noopener';a.append(s);st.append(a)}else st.append(s)});
+  d.append(t,body,st);
+  if(p.source!=='shift'){const row=document.createElement('div');row.className='row';row.style.marginTop='6px';
+   if(!any){const b=document.createElement('button');b.textContent='下書きを開く';b.onclick=()=>openPost(p.id);row.append(b)}
+   if(failed){const b=document.createElement('button');b.className='primary';b.textContent='失敗した媒体だけ再投稿';b.onclick=async()=>{if(busy)return;if(!confirm('失敗した媒体だけ、もう一度投稿します。よろしいですか？'))return;setBusy(true);b.disabled=true;msg('再投稿しています…',true);try{const r=await api({action:'ppublish',post:{id:p.id,shop:p.shop,retry:true}});showResult(r)}catch(e){msg('通信が途切れました。履歴で結果を確認してください。')}setBusy(false);loadHistory()};row.append(b)}
+   d.append(row)}
+  h.append(d)});
+}
+async function openPost(id){
+ setBusy(true);msg('読み込んでいます…',true);
+ const r=await api({action:'pget',id});setBusy(false);if(!r.ok)return msg(r.error);
+ const p=r.post;postId=p.id;el('shop').value=p.shop;renderTargets();el('text').value=p.text||'';el('textX').value=p.textX||'';el('textIG').value=p.textIG||'';el('textX').dataset.touched=1;
+ ['x','ig'].forEach(k=>{const c=el('t_'+k);if(c&&!c.disabled)c.checked=!!(p.targets&&p.targets[k])});images=p.images||[];renderThumbs();msg('下書きを開きました。',true);window.scrollTo(0,0);
+}
+(async()=>{
+ history.replaceState(null,'',location.pathname+location.hash);
+ if(!TOKEN){el('fatal').style.display='block';el('fatal').textContent='URLが正しくありません。経営者から届いたURLを最後まで省略せずに開いてください。';return}
+ try{cfg=await api({action:'pinit'})}catch(e){cfg={ok:false,error:'通信エラーです。電波の良い場所で再読み込みしてください。'}}
+ if(!cfg.ok){el('fatal').style.display='block';el('fatal').textContent=cfg.error;return}
+ el('who').textContent=cfg.who;cfg.shops.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;el('shop').append(o)});
+ if(cfg.shops.length===1)el('shop').disabled=true;
+ el('app').style.display='block';renderTargets();regen();renderThumbs();loadHistory();
+})();
+</script>
+</body></html>
