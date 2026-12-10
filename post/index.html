@@ -72,8 +72,8 @@ a{color:var(--c)}
   <label>店舗</label><select id="openShop"></select>
   <div class="row" style="margin-top:8px"><input type="date" id="openDate" style="flex:1;min-width:160px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px"><button type="button" id="openMake">この日の下書きを作る（作り直す）</button></div>
   <details style="margin-top:10px"><summary>キャストのXアカウント登録・文章の設定</summary>
-  <label>最初の行（{日付} は 12/12（土） のように変わります）</label><input type="text" id="openHead">
-  <label>最後の文（なくても大丈夫です）</label><input type="text" id="openFoot">
+  <label>最初の行（{日付} は 12/12（土） のように変わります）</label><textarea id="openHead" style="min-height:70px"></textarea>
+  <label>最後の文（なくても大丈夫です）</label><textarea id="openFoot" style="min-height:70px"></textarea>
   <label>キャストとXアカウント（名前は出勤表と同じ表記で）</label><div id="castList"></div>
   <div class="row" style="margin-top:6px"><button type="button" id="castAdd">＋ キャストを追加</button><button type="button" class="primary" id="castSave">登録を保存</button></div>
   </details>
