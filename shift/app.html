@@ -409,7 +409,7 @@ function startApp(){
    if(stamp!==version){logo?.close();art?.close();return}
    try{draw(el('canvas'),THEMES[shop],days,logo,art)}finally{logo?.close();art?.close()}
    const text=captions(THEMES[shop],days,start);
-   output={shop,start,text,files,png:el('canvas').toDataURL('image/png')};
+   output={shop,start,text,files,png:el('canvas').toDataURL('image/png'),open:days.map(d=>({key:d.key,closed:!!d.closed,cast:d.cast.slice()}))};
    el('captionX').value=text.x;el('captionIG').value=text.ig;el('approve').disabled=false;
    el('status').textContent='予定表 1枚。確認後に保存できます。別添フライヤー '+files.length+'枚'+(files.length?'（'+files.map(f=>f.name).join('、')+'）':'')+'。';
   }catch(e){invalidate();el('status').textContent=e.message}
@@ -427,6 +427,7 @@ function startApp(){
    const digest=await crypto.subtle.digest('SHA-256',bytes);
    if(output!==snapshot||!el('approve').checked){setButtons();return}
    payload.contentKey=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+   payload.openDays=snapshot.open;
    google.script.run.withSuccessHandler(r=>{el('status').replaceChildren(r.duplicate?'同じ内容は保存済みです。 ':'Driveに保存しました。 ');const a=document.createElement('a');a.href=r.url;a.textContent='成果物を開く';a.target='_blank';a.rel='noopener';setButtons()})
     .withFailureHandler(e=>{el('status').textContent=e.message;setButtons()})
     .saveApproved(payload);
