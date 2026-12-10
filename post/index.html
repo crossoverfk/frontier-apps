@@ -30,6 +30,7 @@ button.primary{background:var(--c);color:#fff}button:disabled{opacity:.45;cursor
 .st{display:inline-block;font-size:12px;padding:1px 8px;border-radius:10px;margin-right:6px;border:1px solid}
 .st.posted{color:var(--ok);border-color:var(--ok)}.st.failed{color:var(--ng);border-color:var(--ng)}.st.posting{color:#b8860b;border-color:#b8860b}.st.draft{color:#777;border-color:#bbb}
 a{color:var(--c)}
+.tags{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0}.tag{padding:6px 12px;border-radius:16px;font-size:14px}.tag.off{opacity:.5;text-decoration:line-through;border-color:#bbb;color:#777}
 </style></head><body>
 <header><span>SNS投稿</span><small id="who"></small></header>
 <main>
@@ -50,6 +51,10 @@ a{color:var(--c)}
   <div class="row"><button type="button" id="regen">共通の本文から作り直す</button></div>
   <label>X用</label><textarea id="textX"></textarea><div class="count" id="countX"></div>
   <label>Instagram用</label><textarea id="textIG"></textarea><div class="count" id="countIG"></div>
+  <label>ハッシュタグ（最初から全部入っています。タップで外す／もう一度タップで戻す）</label>
+  <div class="tags" id="tags"></div>
+  <div class="row"><input type="text" id="tagAdd" placeholder="タグを追加（例：#クリスマス）" style="flex:1;min-width:160px"><button type="button" id="tagAddBtn">追加</button></div>
+  <label class="chk"><input type="checkbox" id="tagX"> Xにもハッシュタグを付ける（Xは文字数が少ないので通常は付けません）</label>
 </section>
 <section>
   <h2>3. プレビュー（公開前に必ず確認）</h2>
@@ -76,6 +81,18 @@ function xLen(t){return [...t].reduce((n,c)=>n+(c.codePointAt(0)>0x10ff?2:1),0)}
 function msg(t,ok){el('msg').innerHTML='';if(!t)return;const d=document.createElement('div');d.className='msg '+(ok?'ok':'ng');d.textContent=t;el('msg').append(d)}
 function setBusy(b){busy=b;['save','publish','regen','newPost'].forEach(i=>el(i).disabled=b||(i==='publish'&&!el('confirm').checked));}
 
+// 店舗ごとの標準ハッシュタグ（Instagramの文末に自動で付きます）
+const TAGS={mimi:['#チャイナカフェ','#コンカフェ','#天神','#福岡','#天神コンカフェ','#福岡コンカフェ','#チャイナ服','#mimi','#アイドル'],
+ twinkle:['#メイドカフェ','#コンカフェ','#天神','#福岡','#天神メイドカフェ','#福岡メイドカフェ','#メイド','#とぅいんくるすたー','#アイドル'],
+ koikatsu:['#恋活','#恋活福岡','#福岡恋活','#婚活','#福岡婚活','#恋活イベント','#出会い','#天神','#福岡']};
+let tagState=[];
+function resetTags(){tagState=(TAGS[el('shop').value]||[]).map(t=>({t,on:true}));el('tagX').checked=false;renderTags()}
+function renderTags(){el('tags').innerHTML='';tagState.forEach(x=>{const b=document.createElement('button');b.type='button';b.className='tag'+(x.on?'':' off');b.textContent=x.t;b.onclick=()=>{x.on=!x.on;renderTags()};el('tags').append(b)});update()}
+function tagLine(){return tagState.filter(x=>x.on).map(x=>x.t).join(' ')}
+function withTags(t){const l=tagLine();return l?(t.trim()+'\n\n'+l).trim():t}
+function finalIG(){return withTags(el('textIG').value)}
+function finalX(){return el('tagX').checked?withTags(el('textX').value):el('textX').value}
+function splitTags(t){const m=String(t||'').match(/\n\n((?:#\S+[ \t]*)+)$/);return m?[t.slice(0,m.index),m[1].trim().split(/\s+/)]:[t||'',null]}
 function renderTargets(){
  const s=shopCfg();el('targets').innerHTML='';
  [['x','X'],['ig','Instagram']].forEach(([k,label])=>{
@@ -90,14 +107,14 @@ function regen(){
  let x=t;if(xLen(x)>280){x=[...x].reduce((o,c)=>xLen(o+c)>276?o:o+c,'')+'…'}el('textX').value=x;update();
 }
 function update(){
- const lx=xLen(el('textX').value);el('countX').textContent='X '+lx+' / 280（全角は2として数えます）';el('countX').className='count'+(lx>280?' over':'');
- const li=[...el('textIG').value].length;el('countIG').textContent='Instagram '+li+' / 2200';el('countIG').className='count'+(li>2200?' over':'');
+ const lx=xLen(finalX());el('countX').textContent='X '+lx+' / 280（全角は2として数えます）';el('countX').className='count'+(lx>280?' over':'');
+ const li=[...finalIG()].length;el('countIG').textContent='Instagram '+li+' / 2200';el('countIG').className='count'+(li>2200?' over':'');
  const s=shopCfg(), tx=el('t_x')&&el('t_x').checked, ti=el('t_ig')&&el('t_ig').checked;
  const pv=el('preview');pv.innerHTML='';
  const head=document.createElement('div');head.className='muted';head.textContent='店舗：'+s.name+'　投稿ID：'+postId.slice(0,8);pv.append(head);
  const box=(title,text,imgs)=>{const d=document.createElement('div');d.className='pv';const h=document.createElement('h3');h.textContent=title;d.append(h,document.createTextNode(text||'（文章なし）'));const g=document.createElement('div');g.className='pvimgs';imgs.forEach(src=>{const i=document.createElement('img');i.src=src;g.append(i)});d.append(g);pv.append(d)};
- if(tx)box('X @'+s.targets.x.handle,el('textX').value,images.slice(0,4));
- if(ti)box('Instagram @'+s.targets.ig.handle,el('textIG').value,images);
+ if(tx)box('X @'+s.targets.x.handle,finalX(),images.slice(0,4));
+ if(ti)box('Instagram @'+s.targets.ig.handle,finalIG(),images);
  if(!tx&&!ti){const p=document.createElement('div');p.className='msg ng';p.textContent='投稿先が選ばれていません。';pv.append(p)}
  el('confirm').checked=false;setBusy(busy);
 }
@@ -117,7 +134,7 @@ function loadImage(file){return new Promise((ok,ng)=>{const r=new FileReader();r
  const cv=document.createElement('canvas');cv.width=cw;cv.height=ch;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cw,ch);g.drawImage(im,(cw-w)/2,(ch-h)/2,w,h);
  ok(cv.toDataURL('image/jpeg',0.88))};im.onerror=ng;im.src=r.result};r.onerror=ng;r.readAsDataURL(file)})}
 el('files').onchange=async e=>{for(const f of e.target.files){if(images.length>=10){msg('画像は10枚までです。');break}try{images.push(await loadImage(f))}catch(err){msg('画像を読み込めませんでした：'+f.name)}}e.target.value='';renderThumbs()};
-function payload(){return {id:postId,shop:el('shop').value,text:el('text').value,textX:el('textX').value,textIG:el('textIG').value,targets:{x:!!(el('t_x')&&el('t_x').checked),ig:!!(el('t_ig')&&el('t_ig').checked)},images:images}}
+function payload(){return {id:postId,shop:el('shop').value,text:el('text').value,textX:finalX(),textIG:finalIG(),targets:{x:!!(el('t_x')&&el('t_x').checked),ig:!!(el('t_ig')&&el('t_ig').checked)},images:images}}
 el('save').onclick=async()=>{if(busy)return;setBusy(true);msg('保存しています…',true);try{const r=await api({action:'psave',post:payload()});r.ok?msg('下書きを保存しました。',true):msg(r.error);loadHistory()}catch(e){msg('通信エラーです。もう一度お試しください。')}setBusy(false)};
 el('publish').onclick=async()=>{
  if(busy||!el('confirm').checked)return;const p=payload();
@@ -141,9 +158,11 @@ el('regen').onclick=regen;
 ['textX','textIG'].forEach(i=>el(i).oninput=update);
 el('text').oninput=()=>{if(!el('textX').dataset.touched)regen()};
 el('textX').addEventListener('input',()=>el('textX').dataset.touched=1);
-el('shop').onchange=()=>{renderTargets();update()};
+el('shop').onchange=()=>{renderTargets();resetTags()};
+el('tagX').onchange=update;
+el('tagAddBtn').onclick=()=>{let t=el('tagAdd').value.trim().replace(/[\s　]+/g,'').replace(/^[#＃]*/,'#');if(t.length<2)return;const f=tagState.find(x=>x.t===t);if(f)f.on=true;else tagState.push({t,on:true});el('tagAdd').value='';renderTags()};
 el('addLink').onclick=()=>{const s=shopCfg();el('text').value=(el('text').value.trim()+'\n\nお申し込みはこちら\n'+s.link).trim();regen()};
-el('newPost').onclick=()=>{if(!confirm('入力中の内容を消して、新しい投稿を作りますか？（保存していない内容は消えます）'))return;postId=newId();images=[];['text','textX','textIG'].forEach(i=>el(i).value='');delete el('textX').dataset.touched;renderThumbs();msg('')};
+el('newPost').onclick=()=>{if(!confirm('入力中の内容を消して、新しい投稿を作りますか？（保存していない内容は消えます）'))return;postId=newId();images=[];['text','textX','textIG'].forEach(i=>el(i).value='');delete el('textX').dataset.touched;resetTags();renderThumbs();msg('')};
 el('reload').onclick=loadHistory;
 const NAMES={x:'X',ig:'Instagram'};
 async function loadHistory(){
@@ -168,7 +187,9 @@ async function loadHistory(){
 async function openPost(id){
  setBusy(true);msg('読み込んでいます…',true);
  const r=await api({action:'pget',id});setBusy(false);if(!r.ok)return msg(r.error);
- const p=r.post;postId=p.id;el('shop').value=p.shop;renderTargets();el('text').value=p.text||'';el('textX').value=p.textX||'';el('textIG').value=p.textIG||'';el('textX').dataset.touched=1;
+ const p=r.post;postId=p.id;el('shop').value=p.shop;renderTargets();el('text').value=p.text||'';el('textX').value=p.textX||'';el('textX').dataset.touched=1;
+ const [ig,igTags]=splitTags(p.textIG);const [xt,xTags]=splitTags(p.textX);el('textIG').value=ig;el('textX').value=xt;
+ resetTags();if(igTags){tagState.forEach(x=>x.on=igTags.includes(x.t));igTags.filter(t=>!tagState.some(x=>x.t===t)).forEach(t=>tagState.push({t,on:true}))}else if(p.textIG)tagState.forEach(x=>x.on=false);el('tagX').checked=!!xTags;renderTags();
  ['x','ig'].forEach(k=>{const c=el('t_'+k);if(c&&!c.disabled)c.checked=!!(p.targets&&p.targets[k])});images=p.images||[];renderThumbs();msg('下書きを開きました。',true);window.scrollTo(0,0);
 }
 (async()=>{
@@ -178,7 +199,7 @@ async function openPost(id){
  if(!cfg.ok){el('fatal').style.display='block';el('fatal').textContent=cfg.error;return}
  el('who').textContent=cfg.who;cfg.shops.forEach(s=>{const o=document.createElement('option');o.value=s.id;o.textContent=s.name;el('shop').append(o)});
  if(cfg.shops.length===1)el('shop').disabled=true;
- el('app').style.display='block';renderTargets();regen();renderThumbs();loadHistory();
+ el('app').style.display='block';renderTargets();resetTags();regen();renderThumbs();loadHistory();
 })();
 </script>
 </body></html>
