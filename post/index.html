@@ -61,6 +61,9 @@ a{color:var(--c)}
   <div id="preview"></div>
   <label class="chk"><input type="checkbox" id="confirm"> 店舗・投稿先・文章・画像を確認しました</label>
   <div class="row" style="margin-top:8px"><button type="button" id="save">下書き保存</button><button type="button" class="primary" id="publish" disabled>公開する</button><button type="button" id="newPost">新しい投稿を作る</button></div>
+  <label>予約投稿（日本時間）</label>
+  <div class="row"><input type="datetime-local" id="at" style="flex:1;min-width:200px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:8px"><button type="button" id="schedule">この日時に予約する</button></div>
+  <div class="muted">指定した時刻から5分以内に公開されます。公開されるまでは履歴から取り消し・編集できます。</div>
   <div id="msg"></div>
 </section>
 <section>
@@ -73,16 +76,19 @@ a{color:var(--c)}
 const API='https://script.google.com/macros/s/AKfycbwzkBwKO70CWF5vg8NobWhw-R8xtw4r111XcxCiA0QLMoYVlpk8gfFhBOaAAg6Qu8dB/exec';
 const TOKEN=(location.hash.match(/k=([a-f0-9]{64})/)||[])[1]||'';
 const el=id=>document.getElementById(id);
+let curSched='';
+const fmt=d=>new Date(d).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo',month:'numeric',day:'numeric',weekday:'short',hour:'2-digit',minute:'2-digit'});
+function toLocalInput(d){const x=new Date(d);x.setMinutes(x.getMinutes()-x.getTimezoneOffset());return x.toISOString().slice(0,16)}
 let cfg=null, images=[], postId=newId(), busy=false, current=null;
 function newId(){const a=new Uint8Array(16);crypto.getRandomValues(a);return 'p'+[...a].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,30)}
 async function api(body){const r=await fetch(API,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify(Object.assign({token:TOKEN},body))});return r.json()}
 function shopCfg(){return cfg.shops.find(s=>s.id===el('shop').value)}
 function xLen(t){return [...t].reduce((n,c)=>n+(c.codePointAt(0)>0x10ff?2:1),0)}
 function msg(t,ok){el('msg').innerHTML='';if(!t)return;const d=document.createElement('div');d.className='msg '+(ok?'ok':'ng');d.textContent=t;el('msg').append(d)}
-function setBusy(b){busy=b;['save','publish','regen','newPost'].forEach(i=>el(i).disabled=b||(i==='publish'&&!el('confirm').checked));}
+function setBusy(b){busy=b;['save','publish','schedule','regen','newPost'].forEach(i=>el(i).disabled=b||((i==='publish'||i==='schedule')&&!el('confirm').checked));}
 
 // 店舗ごとの標準ハッシュタグ（Instagramの文末に自動で付きます）
-const TAGS={mimi:['#チャイナカフェ','#コンカフェ','#天神','#福岡','#天神コンカフェ','#福岡コンカフェ','#チャイナ服','#mimi','#アイドル'],
+const TAGS={mimi:['#チャイナカフェ','#コンカフェ','#天神','#福岡','#天神コンカフェ','#福岡コンカフェ','#チャイナ服','#mimi'],
  twinkle:['#メイドカフェ','#コンカフェ','#天神','#福岡','#天神メイドカフェ','#福岡メイドカフェ','#メイド','#とぅいんくるすたー','#アイドル'],
  koikatsu:['#恋活','#恋活福岡','#福岡恋活','#婚活','#福岡婚活','#恋活イベント','#出会い','#天神','#福岡']};
 let tagState=[];
@@ -135,7 +141,7 @@ function loadImage(file){return new Promise((ok,ng)=>{const r=new FileReader();r
  ok(cv.toDataURL('image/jpeg',0.88))};im.onerror=ng;im.src=r.result};r.onerror=ng;r.readAsDataURL(file)})}
 el('files').onchange=async e=>{for(const f of e.target.files){if(images.length>=10){msg('画像は10枚までです。');break}try{images.push(await loadImage(f))}catch(err){msg('画像を読み込めませんでした：'+f.name)}}e.target.value='';renderThumbs()};
 function payload(){return {id:postId,shop:el('shop').value,text:el('text').value,textX:finalX(),textIG:finalIG(),targets:{x:!!(el('t_x')&&el('t_x').checked),ig:!!(el('t_ig')&&el('t_ig').checked)},images:images}}
-el('save').onclick=async()=>{if(busy)return;setBusy(true);msg('保存しています…',true);try{const r=await api({action:'psave',post:payload()});r.ok?msg('下書きを保存しました。',true):msg(r.error);loadHistory()}catch(e){msg('通信エラーです。もう一度お試しください。')}setBusy(false)};
+el('save').onclick=async()=>{if(busy)return;setBusy(true);msg('保存しています…',true);try{const r=await api({action:'psave',post:payload()});r.ok?msg(curSched?'下書きを保存しました。予約は解除されたので、予約する場合は「この日時に予約する」を押し直してください。':'下書きを保存しました。',true):msg(r.error);if(r.ok)curSched='';loadHistory()}catch(e){msg('通信エラーです。もう一度お試しください。')}setBusy(false)};
 el('publish').onclick=async()=>{
  if(busy||!el('confirm').checked)return;const p=payload();
  if(!p.targets.x&&!p.targets.ig)return msg('投稿先を選んでください。');
@@ -153,6 +159,18 @@ function showResult(r){
  if(r.note)lines.push(r.note);const allOk=Object.keys(r.post.targets).filter(k=>r.post.targets[k]).every(k=>res[k]&&res[k].status==='posted');
  msg(lines.join('\n'),allOk);
 }
+el('schedule').onclick=async()=>{
+ if(busy||!el('confirm').checked)return;const p=payload();const v=el('at').value;
+ if(!v)return msg('予約する日時を選んでください。');const t=new Date(v);
+ if(t.getTime()<Date.now()+5*60*1000)return msg('予約は5分以上先の日時にしてください。');
+ if(!p.targets.x&&!p.targets.ig)return msg('投稿先を選んでください。');
+ if(p.targets.x&&xLen(p.textX||p.text)>280)return msg('X用の文章が長すぎます。');
+ if(p.targets.ig&&!images.length)return msg('Instagramには画像が1枚以上必要です。');
+ if(!confirm(fmt(t)+' に '+shopCfg().name+' の '+[p.targets.x?'X':'',p.targets.ig?'Instagram':''].filter(Boolean).join('・')+' へ公開する予約をします。よろしいですか？'))return;
+ setBusy(true);msg('予約しています…',true);
+ try{const r=await api({action:'pschedule',post:p,at:t.toISOString()});if(r.ok){curSched=t.toISOString();msg('予約しました：'+fmt(t)+'\n公開されるまでは履歴から取り消し・編集できます。',true)}else msg(r.error)}catch(e){msg('通信エラーです。履歴で予約されたか確認してください。')}
+ setBusy(false);loadHistory();
+};
 el('confirm').onchange=()=>setBusy(busy);
 el('regen').onclick=regen;
 ['textX','textIG'].forEach(i=>el(i).oninput=update);
@@ -162,7 +180,7 @@ el('shop').onchange=()=>{renderTargets();resetTags()};
 el('tagX').onchange=update;
 el('tagAddBtn').onclick=()=>{let t=el('tagAdd').value.trim().replace(/[\s　]+/g,'').replace(/^[#＃]*/,'#');if(t.length<2)return;const f=tagState.find(x=>x.t===t);if(f)f.on=true;else tagState.push({t,on:true});el('tagAdd').value='';renderTags()};
 el('addLink').onclick=()=>{const s=shopCfg();el('text').value=(el('text').value.trim()+'\n\nお申し込みはこちら\n'+s.link).trim();regen()};
-el('newPost').onclick=()=>{if(!confirm('入力中の内容を消して、新しい投稿を作りますか？（保存していない内容は消えます）'))return;postId=newId();images=[];['text','textX','textIG'].forEach(i=>el(i).value='');delete el('textX').dataset.touched;resetTags();renderThumbs();msg('')};
+el('newPost').onclick=()=>{if(!confirm('入力中の内容を消して、新しい投稿を作りますか？（保存していない内容は消えます）'))return;postId=newId();images=[];['text','textX','textIG','at'].forEach(i=>el(i).value='');curSched='';delete el('textX').dataset.touched;resetTags();renderThumbs();msg('')};
 el('reload').onclick=loadHistory;
 const NAMES={x:'X',ig:'Instagram'};
 async function loadHistory(){
@@ -175,11 +193,13 @@ async function loadHistory(){
   const body=document.createElement('div');body.textContent=p.title||'（本文なし）';
   const st=document.createElement('div');let failed=false,any=false;
   ['x','ig'].forEach(k=>{if(!p.targets||!p.targets[k])return;const v=(p.results||{})[k];const s=document.createElement('span');const status=v?v.status:'draft';any=any||!!v;if(status==='failed')failed=true;
-   s.className='st '+status;s.textContent=NAMES[k]+'：'+({posted:'公開済み',failed:'失敗',posting:'処理中',draft:'下書き'})[status];
+   s.className='st '+status;s.textContent=NAMES[k]+'：'+({posted:'公開済み',failed:'失敗',posting:'処理中',draft:p.scheduledAt?'予約中':'下書き'})[status];
    if(v&&v.url){const a=document.createElement('a');a.href=v.url;a.target='_blank';a.rel='noopener';a.append(s);st.append(a)}else st.append(s)});
+  if(p.scheduledAt){const sp=document.createElement('span');sp.className='st posting';sp.textContent='予約 '+fmt(p.scheduledAt);st.prepend(sp)}
   d.append(t,body,st);
   if(p.source!=='shift'){const row=document.createElement('div');row.className='row';row.style.marginTop='6px';
-   if(!any){const b=document.createElement('button');b.textContent='下書きを開く';b.onclick=()=>openPost(p.id);row.append(b)}
+   if(!any){const b=document.createElement('button');b.textContent=p.scheduledAt?'開いて編集':'下書きを開く';b.onclick=()=>openPost(p.id);row.append(b)}
+   if(p.scheduledAt&&!any){const b=document.createElement('button');b.textContent='予約を取り消す';b.onclick=async()=>{if(busy)return;if(!confirm('この予約を取り消して下書きに戻します。よろしいですか？'))return;setBusy(true);try{const r=await api({action:'punschedule',id:p.id});r.ok?msg('予約を取り消しました（下書きとして残っています）。',true):msg(r.error);if(r.ok&&p.id===postId){curSched='';el('at').value=''}}catch(e){msg('通信エラーです。もう一度お試しください。')}setBusy(false);loadHistory()};row.append(b)}
    if(failed){const b=document.createElement('button');b.className='primary';b.textContent='失敗した媒体だけ再投稿';b.onclick=async()=>{if(busy)return;if(!confirm('失敗した媒体だけ、もう一度投稿します。よろしいですか？'))return;setBusy(true);b.disabled=true;msg('再投稿しています…',true);try{const r=await api({action:'ppublish',post:{id:p.id,shop:p.shop,retry:true}});showResult(r)}catch(e){msg('通信が途切れました。履歴で結果を確認してください。')}setBusy(false);loadHistory()};row.append(b)}
    d.append(row)}
   h.append(d)});
@@ -190,7 +210,7 @@ async function openPost(id){
  const p=r.post;postId=p.id;el('shop').value=p.shop;renderTargets();el('text').value=p.text||'';el('textX').value=p.textX||'';el('textX').dataset.touched=1;
  const [ig,igTags]=splitTags(p.textIG);const [xt,xTags]=splitTags(p.textX);el('textIG').value=ig;el('textX').value=xt;
  resetTags();if(igTags){tagState.forEach(x=>x.on=igTags.includes(x.t));igTags.filter(t=>!tagState.some(x=>x.t===t)).forEach(t=>tagState.push({t,on:true}))}else if(p.textIG)tagState.forEach(x=>x.on=false);el('tagX').checked=!!xTags;renderTags();
- ['x','ig'].forEach(k=>{const c=el('t_'+k);if(c&&!c.disabled)c.checked=!!(p.targets&&p.targets[k])});images=p.images||[];renderThumbs();msg('下書きを開きました。',true);window.scrollTo(0,0);
+ ['x','ig'].forEach(k=>{const c=el('t_'+k);if(c&&!c.disabled)c.checked=!!(p.targets&&p.targets[k])});images=p.images||[];renderThumbs();curSched=p.scheduledAt||'';el('at').value=curSched?toLocalInput(curSched):'';msg(curSched?'予約中の投稿を開きました（'+fmt(curSched)+'）。内容を変えたら「この日時に予約する」を押すと予約が更新されます。':'下書きを開きました。',true);window.scrollTo(0,0);
 }
 (async()=>{
  history.replaceState(null,'',location.pathname+location.hash);
