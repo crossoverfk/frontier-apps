@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>X連携</title>
+<style>body{font-family:sans-serif;max-width:520px;margin:48px auto;padding:0 16px;line-height:1.7;color:#222}h2{font-size:22px}</style>
+</head><body>
+<h2 id="t">連携しています…</h2><p id="b">そのままお待ちください。</p>
+<script>
+// Xの認証後の戻り先。Googleアカウントを複数ログインしていても動くよう、GASのAPIへ中継します。
+const API='https://script.google.com/macros/s/AKfycbwzkBwKO70CWF5vg8NobWhw-R8xtw4r111XcxCiA0QLMoYVlpk8gfFhBOaAAg6Qu8dB/exec';
+const q=new URLSearchParams(location.search);
+const show=(t,b)=>{document.getElementById('t').textContent=t;document.getElementById('b').textContent=b};
+history.replaceState(null,'',location.pathname);
+if(!q.get('state')||!q.get('code')){show('連携できませんでした',q.get('error')?'認証がキャンセルされました。もう一度やり直してください。':'URLが正しくありません。');}
+else fetch(API,{method:'POST',headers:{'Content-Type':'text/plain'},body:JSON.stringify({action:'xcallback',state:q.get('state'),code:q.get('code')})})
+ .then(r=>r.json()).then(j=>j.title?show(j.title,j.body):show('連携できませんでした',j.error||'エラーが発生しました。'))
+ .catch(e=>show('連携できませんでした','通信エラーです。もう一度やり直してください。'));
+</script>
+</body></html>
