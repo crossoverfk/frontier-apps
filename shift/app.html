@@ -101,7 +101,10 @@ function parseRules(text){
  return rules;
 }
 function readCast(raw){
- const input=raw.normalize('NFKC').replace(/^\s*🎂\s*(?=(?:翌\s*)?\d{1,2}:)/u,'').replace(/🆕/gu,' NEW').replace(/(?:出勤時間未定|開始未定)\s*(?=[-〜~–—−]|$)/g,'').trim();
+ let input=raw.normalize('NFKC').replace(/^\s*🎂\s*(?=(?:翌\s*)?\d{1,2}:)/u,'').replace(/🆕/gu,' NEW').replace(/(?:出勤時間未定|開始未定)\s*(?=[-〜~–—−]|$)/g,'').trim();
+ const CLOSING=/締め(?!作業)|〆|ラスト(?:まで)?|\blast\b|\bclose\b|クローズ|閉店(?:まで)?/gi;
+ const closing=!INTERNAL.test(input)&&CLOSING.test(input);
+ if(closing)input=input.replace(CLOSING,' ').replace(/[(（]\s*[)）]/g,' ').replace(/\s+/g,' ').trim();
  if(INTERNAL.test(input)||/来店|未定|仮|確認中|欠勤|お休み|調整|連絡|要確認|^※/.test(input))return null;
  const matches=[...input.matchAll(RANGE)].filter(m=>m[1]||m[2]);
  const singles=[...input.matchAll(SINGLE)];
@@ -115,9 +118,9 @@ function readCast(raw){
   if(position==='から')start=time;else end=time;
   name=input.replace(span,' ');
  }
- name=name.replace(/^[+*＊\s]+|[+*＊\s]+$/g,'').replace(/\s+/g,' ');
+ name=name.replace(/^[+*＊\s\-〜~–—−]+|[+*＊\s\-〜~–—−]+$/g,'').replace(/\s+/g,' ');
  if(!/^[\p{L}\p{N}☆★♡♥ー]+(?:\s*(?:\((?:新人|NEW|ゲスト(?:出勤)?)\)|新人|NEW|ゲスト(?:出勤)?))?$/iu.test(name)||name.length>24||/^(?:出勤|営業時間|なし|予定|新人|NEW|ゲスト(?:出勤)?|\d+)$/iu.test(name))return null;
- return {name,start:start.replace(/\s/g,''),end:end.replace(/\s/g,'')};
+ return {name,start:start.replace(/\s/g,''),end:end.replace(/\s/g,'')||(closing?'ラスト':'')};
 }
 function publicCast(raw,rules){
  const {name,start,end}=readCast(raw);
@@ -379,7 +382,7 @@ function startApp(){
  };
  el('parse').onclick=()=>{
   invalidate();
-  try{model=parseShift(el('week').value,el('raw').value,eventWords(el('eventKeywords').value));showReview();el('notes').textContent=model.skipped.length?'\n自動掲載しなかった行 '+model.skipped.join('、')+'。元の文章と照合してください。':'';el('render').disabled=false}
+  try{model=parseShift(el('week').value,el('raw').value,eventWords(el('eventKeywords').value));showReview();el('notes').textContent=model.skipped.length?'\n⚠ 読み取れずに載せなかった行があります：'+model.skipped.map(n=>n+'行目「'+(el('raw').value.split(/\r?\n/)[n-1]||'').trim()+'」').join('、')+'。必要なら書き方を直して作り直してください。':'';el('render').disabled=false}
   catch(e){model=null;el('review').replaceChildren();el('render').disabled=true;el('notes').textContent=e.message}
  };
  for(const id of ['week','raw'])el(id).oninput=()=>{invalidate();model=null;el('render').disabled=true;el('review').replaceChildren();el('notes').textContent='再読み取りしてください。'};
@@ -392,7 +395,9 @@ function startApp(){
    const days=JSON.parse(JSON.stringify(model.days)),shop=el('shop').value, start=el('week').value;
    validate(days);
    const rules=parseRules(el('timeRules').value);
-   for(const d of days)d.cast=d.cast.map(value=>publicCast(value,rules));
+   // 「締め・ラスト」の人は、その店の閉店時刻で表示（閉店時刻が未設定の店は「ラスト」のまま）
+   const CLOSE_AT={mimi:'23:00'}[shop];
+   for(const d of days){d.cast=d.cast.map(value=>publicCast(value,rules));if(CLOSE_AT)d.cast=d.cast.map(c=>c.replace(/〜ラスト）$/,'〜'+CLOSE_AT+'）'));}
    const files=[...el('flyers').files];
    if(files.length>4||files.some(f=>!f.type.startsWith('image/')||f.size>4e6)||files.reduce((n,f)=>n+f.size,0)>8e6)throw Error('フライヤーは4枚・各4 MB・合計8 MBまでです。');
    const [logo,art]=await Promise.all([imageFor(el('logo').files[0]),imageFor(el('art').files[0])]);
