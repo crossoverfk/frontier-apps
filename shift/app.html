@@ -102,6 +102,9 @@ function parseRules(text){
 }
 function readCast(raw){
  let input=raw.normalize('NFKC').replace(/^\s*🎂\s*(?=(?:翌\s*)?\d{1,2}:)/u,'').replace(/🆕/gu,' NEW').replace(/(?:出勤時間未定|開始未定)\s*(?=[-〜~–—−]|$)/g,'').trim();
+ // 「(来店)」付きのキャストは出勤として扱い、名前の後ろに(来店)を残す
+ const visit=/[(（]\s*来店\s*[)）]/.test(input);
+ if(visit)input=input.replace(/\s*[(（]\s*来店\s*[)）]\s*/g,' ').trim();
  const CLOSING=/締め(?!作業)|〆|ラスト(?:まで)?|\blast\b|\bclose\b|クローズ|閉店(?:まで)?/gi;
  const closing=!INTERNAL.test(input)&&CLOSING.test(input);
  if(closing)input=input.replace(CLOSING,' ').replace(/[(（]\s*[)）]/g,' ').replace(/\s+/g,' ').trim();
@@ -120,7 +123,7 @@ function readCast(raw){
  }
  name=name.replace(/^[+*＊\s\-〜~–—−]+|[+*＊\s\-〜~–—−]+$/g,'').replace(/\s+/g,' ');
  if(!/^[\p{L}\p{N}☆★♡♥ー]+(?:\s*(?:\((?:新人|NEW|ゲスト(?:出勤)?)\)|新人|NEW|ゲスト(?:出勤)?))?$/iu.test(name)||name.length>24||/^(?:出勤|営業時間|なし|予定|新人|NEW|ゲスト(?:出勤)?|\d+)$/iu.test(name))return null;
- return {name,start:start.replace(/\s/g,''),end:end.replace(/\s/g,'')||(closing?'ラスト':'')};
+ return {name:name+(visit?'(来店)':''),start:start.replace(/\s/g,''),end:end.replace(/\s/g,'')||(closing?'ラスト':'')};
 }
 function publicCast(raw,rules){
  const {name,start,end}=readCast(raw);
